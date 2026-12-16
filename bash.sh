@@ -4,10 +4,28 @@
 # Every link comes from docs/downloads.tsv, which scripts/update_downloads.py builds
 # by checking each file actually exists on download.splunk.com.
 #
-# Usage: ./bash.sh [version] [enterprise|uf|both]
+# Usage: ./bash.sh [--verify] [version] [enterprise|uf|both]
+#
+# --verify (or -v, --checksums) also prints wget statements for each package's SHA-512
+# checksum (<file>.sha512) and, where Splunk publishes one, its signature (<file>.sig,
+# used by the Remote Forwarder Upgrader), plus a sha512sum command to check the download.
 
 MANIFEST_URL="https://raw.githubusercontent.com/livehybrid/downloadSplunk/main/docs/downloads.tsv"
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+
+verify=""
+args=()
+for arg in "$@"; do
+    case "$arg" in
+        -v|--verify|--checksums|--checksum) verify=1 ;;
+        -h|--help)
+            sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *) args+=("$arg") ;;
+    esac
+done
+set -- "${args[@]}"
 
 if [ -f "$SCRIPT_DIR/docs/downloads.tsv" ]; then
     manifest=$(grep -v '^#' "$SCRIPT_DIR/docs/downloads.tsv")
@@ -39,9 +57,11 @@ versions_for() {
 
 print_product() {
     local product=$1 name=$2 version=$3
-    local line build files
+    local line build files checks
     line=$(echo "$manifest" | awk -F'\t' -v p="$product" -v v="$version" '$1 == p && $2 == v')
     files=$(echo "$line" | cut -f4)
+    # Which <file>.sha512 / <file>.sig exist: "sha512 sig", with "sig!<path>" for exceptions
+    checks=" $(echo "$line" | cut -f5) "
 
     echo
     echo "================ $name $version ================"
@@ -66,7 +86,19 @@ print_product() {
             echo "-------- $(os_label "$dir") --------"
             last_dir=$dir
         fi
-        echo "wget -O $file 'https://download.splunk.com/products/$product/releases/$version/$path'"
+        local url="https://download.splunk.com/products/$product/releases/$version/$path"
+        echo "wget -O $file '$url'"
+        if [ -n "$verify" ]; then
+            local ext
+            for ext in sha512 sig; do
+                if [[ "$checks" == *" $ext "* && "$checks" != *" $ext!$path "* ]]; then
+                    echo "wget -O $file.$ext '$url.$ext'"
+                fi
+            done
+            if [[ "$checks" == *" sha512 "* && "$checks" != *" sha512!$path "* ]]; then
+                echo "sha512sum -c $file.sha512"
+            fi
+        fi
     done
 }
 
@@ -97,6 +129,12 @@ if [ -z "$req_version" ]; then
         2) req_product=uf ;;
         *) req_product=both ;;
     esac
+    if [ -z "$verify" ]; then
+        echo
+        echo "Include SHA-512 checksum and signature (.sig) downloads to verify the packages? (y/n) [n]"
+        read wantVerify
+        [ "$wantVerify" = "y" ] && verify=1
+    fi
 fi
 
 if ! echo "$manifest" | awk -F'\t' -v v="$req_version" '$2 == v && $4 != "" {found=1} END {exit !found}'; then

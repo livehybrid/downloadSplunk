@@ -34,8 +34,14 @@ const TYPE_LABELS = [
   [/\.dmg$/, 'Disk image (.dmg)'],
 ];
 
+// Files Splunk publishes beside a package: <file>.<ext>
+const VERIFY_FILES = [
+  ['sha512', 'SHA-512 checksum'],
+  ['sig', 'Signature (.sig)'],
+];
+
 const state = {
-  data: {},        // product -> [{ version, build, files }] newest first
+  data: {},        // product -> [{ version, build, files, checks }] newest first
   product: 'splunk',
   version: null,
   os: 'all',
@@ -69,10 +75,12 @@ function parseManifest(text) {
   const data = {};
   for (const line of text.split('\n')) {
     if (!line.trim() || line.startsWith('#')) continue;
-    const [product, version, build, paths = ''] = line.split('\t');
+    const [product, version, build, paths = '', verify = ''] = line.split('\t');
     const files = paths.split(' ').filter(Boolean);
     if (!files.length) continue;
-    (data[product] = data[product] || []).push({ version, build, files });
+    // "sha512 sig" means every package has both; "sig!<path>" marks a package without one
+    const checks = new Set(verify.split(' ').filter(Boolean));
+    (data[product] = data[product] || []).push({ version, build, files, checks });
   }
   for (const list of Object.values(data)) list.sort((a, b) => compareVersions(b.version, a.version));
   return data;
@@ -110,6 +118,19 @@ function currentEntry() {
 
 function urlFor(entry, path) {
   return `${BASE}/${state.product}/releases/${entry.version}/${path}`;
+}
+
+// Checksum / signature extensions published for this package
+function verifyExts(entry, path) {
+  return VERIFY_FILES.map(([ext]) => ext).filter(ext => entry.checks.has(ext) && !entry.checks.has(`${ext}!${path}`));
+}
+
+function wgetWithVerify(entry, path, file) {
+  const url = urlFor(entry, path);
+  const exts = verifyExts(entry, path);
+  const lines = [`wget -O ${file} "${url}"`, ...exts.map(ext => `wget -O ${file}.${ext} "${url}.${ext}"`)];
+  if (exts.includes('sha512')) lines.push(`sha512sum -c ${file}.sha512`);
+  return lines.join(' && \\\n');
 }
 
 function copyToClipboard(text, what) {
@@ -242,12 +263,27 @@ function renderResults(entry) {
         copyUrl.addEventListener('click', () => copyToClipboard(url, 'URL'));
         const copyWget = el('button', { type: 'button', className: 'btn', textContent: 'Copy wget' });
         copyWget.addEventListener('click', () => copyToClipboard(`wget -O ${info.file} "${url}"`, 'wget command'));
-
-        section.append(el('div', { className: 'pkg' },
+        const path = `${info.dir}/${info.file}`;
+        const exts = verifyExts(entry, path);
+        const actions = el('div', { className: 'pkg-actions' }, copyUrl, copyWget);
+        const pkg = el('div', { className: 'pkg' },
           el('div', { className: 'pkg-title' }, `${info.title} `, el('span', { className: 'type', textContent: `· ${info.type}` })),
           el('a', { className: 'pkg-file', href: url, textContent: info.file, rel: 'noopener' }),
-          el('div', { className: 'pkg-actions' }, copyUrl, copyWget),
-        ));
+        );
+        if (exts.length) {
+          const verify = el('div', { className: 'pkg-verify' }, 'Verify: ');
+          exts.forEach((ext, i) => {
+            const label = VERIFY_FILES.find(([e]) => e === ext)[1];
+            verify.append(...(i ? [' · '] : []), el('a', { href: `${url}.${ext}`, textContent: label, rel: 'noopener' }));
+          });
+          pkg.append(verify);
+          const copyVerify = el('button', { type: 'button', className: 'btn btn-secondary', textContent: 'Copy wget + verify' });
+          copyVerify.title = 'Download the package with its checksum and signature files, then check it with sha512sum';
+          copyVerify.addEventListener('click', () => copyToClipboard(wgetWithVerify(entry, path, info.file), 'wget and verify commands'));
+          actions.append(copyVerify);
+        }
+        pkg.append(actions);
+        section.append(pkg);
       });
     return section;
   });
