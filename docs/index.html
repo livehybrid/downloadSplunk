@@ -149,7 +149,10 @@ select:focus, .segmented button:focus-visible, .chip:focus-visible, .btn:focus-v
   word-break: break-all;
 }
 .pkg-file:hover { text-decoration: underline; }
-.pkg-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 8px; }
+.pkg-verify { grid-column: 1; font-size: 0.8rem; color: #666; }
+.pkg-verify a { color: #667eea; text-decoration: none; }
+.pkg-verify a:hover { text-decoration: underline; }
+.pkg-actions { grid-column: 2; grid-row: 1 / span 3; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
 .btn {
   background: #667eea;
@@ -206,7 +209,7 @@ select:focus, .segmented button:focus-visible, .chip:focus-visible, .btn:focus-v
   .controls { grid-template-columns: 1fr; }
   .card, .footer { padding: 18px; }
   .pkg { grid-template-columns: 1fr; }
-  .pkg-actions { grid-column: 1; grid-row: auto; }
+  .pkg-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
 }
 </style>
 </head>
@@ -262,6 +265,8 @@ select:focus, .segmented button:focus-visible, .chip:focus-visible, .btn:focus-v
     </div>
 
     <p><strong>Use at Your Own Risk:</strong> Links are checked against download.splunk.com when the list is updated, but Splunk may remove files at any time, and downloads may contain outdated software with security vulnerabilities. Always verify downloads and check Splunk's official documentation for support status.</p>
+
+    <p><strong>Verifying Downloads:</strong> Splunk publishes a SHA-512 checksum beside every package (the download URL with <code>.sha512</code> appended), and a signature file (<code>.sig</code>) for most Universal Forwarder packages since 9.0.2, which the Remote Forwarder Upgrader uses. Each package lists the files that exist for it. To check a download on Linux, run <code>sha512sum -c &lt;file&gt;.sha512</code> in the folder holding both files.</p>
 
     <p><strong>No Warranty:</strong> This tool is provided "as is" without warranty of any kind, express or implied. The creators assume no liability for any damages or issues arising from the use of this tool or downloaded software.</p>
 
